@@ -54,7 +54,19 @@ export class ConfigLoader {
         index_layout: config.blog?.index_layout || 'page',
         index_slug: config.blog?.index_slug || 'blog',
         posts_per_page: config.blog?.posts_per_page || 10,
+        min_posts_to_index_tag: 1,
         ...config.blog
+      },
+      markdown: {
+        highlight: true,
+        heading_ids: true,
+        toc_max_level: 3,
+        drop_leading_h1: false,
+        ...config.markdown
+      },
+      seo: {
+        enabled: true,
+        ...config.seo
       }
     };
   }

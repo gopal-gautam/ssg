@@ -13,6 +13,8 @@ export class Builder {
   constructor(options = {}) {
     this.configPath = options.config || 'config.yml';
     this.verbose = options.verbose || false;
+    this.drafts = options.drafts || false;
+    this.strict = options.strict || false;
   }
 
   async build() {
@@ -23,6 +25,9 @@ export class Builder {
       this.log('Loading configuration...');
       const configLoader = new ConfigLoader(this.configPath);
       const config = configLoader.load();
+      if (this.strict) {
+        config.build.strict_selectors = true;
+      }
       this.log(`✓ Configuration loaded\n`);
 
       // 2. Clean dist if configured
@@ -35,7 +40,10 @@ export class Builder {
       // 3. Initialize modules
       const yamlParser = new YamlParser(configLoader);
       const templateResolver = new TemplateResolver(configLoader);
-      const markdownConverter = new MarkdownConverter();
+      const markdownConverter = new MarkdownConverter({
+        highlight: config.markdown.highlight,
+        headingIds: config.markdown.heading_ids
+      });
       const injector = new Injector(configLoader, yamlParser);
       const renderer = new Renderer(configLoader, templateResolver, injector, markdownConverter, yamlParser);
       const assetCopier = new AssetCopier(configLoader);
@@ -51,27 +59,32 @@ export class Builder {
       const renderedPages = [];
       for (const page of contentIndex.pages) {
         const data = yamlParser.parse(page.fullPath, page.relativePath);
+        if (this.skipDraft(data)) continue;
         const result = renderer.render(data);
-        renderedPages.push(data);
+        renderedPages.push(result.data);
         this.log(`  ✓ ${page.relativePath} → ${result.outputPath}`);
       }
       console.log();
 
-      // 6. Parse and render posts
+      // 6. Parse all posts, link them to each other, then render
       this.log('Rendering posts...');
+      const blogGenerator = new BlogGenerator(configLoader, templateResolver, injector, markdownConverter, yamlParser, renderer);
       const renderedPosts = [];
       for (const post of contentIndex.posts) {
         const data = yamlParser.parse(post.fullPath, post.relativePath);
+        if (this.skipDraft(data)) continue;
+        renderedPosts.push(renderer.processBodyContent(data));
+      }
+      blogGenerator.linkPosts(renderedPosts);
+      for (const data of renderedPosts) {
         const result = renderer.render(data);
-        renderedPosts.push(data);
-        this.log(`  ✓ ${post.relativePath} → ${result.outputPath}`);
+        this.log(`  ✓ ${data._meta.relativePath} → ${result.outputPath}`);
       }
       console.log();
 
       // 7. Generate blog features
       if (renderedPosts.length > 0) {
         this.log('Generating blog features...');
-        const blogGenerator = new BlogGenerator(configLoader, templateResolver, injector, markdownConverter, yamlParser, renderer);
         const blogResults = blogGenerator.generate(renderedPosts, renderedPages);
 
         if (blogResults.index) {
@@ -82,6 +95,9 @@ export class Builder {
         }
         if (blogResults.rss) {
           this.log(`  ✓ RSS feed: ${blogResults.rss.path}`);
+        }
+        if (blogResults.searchIndex) {
+          this.log(`  ✓ Search index: ${blogResults.searchIndex.path}`);
         }
         if (blogResults.sitemap) {
           this.log(`  ✓ Sitemap: ${blogResults.sitemap.path}`);
@@ -131,6 +147,15 @@ export class Builder {
         error: error.message
       };
     }
+  }
+
+  /**
+   * Drafts are only written to dist when explicitly asked for
+   */
+  skipDraft(data) {
+    if (!data.draft || this.drafts) return false;
+    console.log(`Skipping draft: ${data._meta.relativePath}`);
+    return true;
   }
 
   cleanDist(config) {

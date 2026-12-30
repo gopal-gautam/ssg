@@ -30,9 +30,9 @@
     "chokidar": "^4.0.3",
     "commander": "^12.1.0",
     "gray-matter": "^4.0.3",
+    "highlight.js": "^11.13.0",
     "jsdom": "^25.0.1",
     "marked": "^15.0.4",
     "yaml": "^2.6.1"
-  },
-  "devDependencies": {}
+  }
 }

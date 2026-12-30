@@ -56,7 +56,8 @@ export class YamlParser {
       _meta: {
         filePath,
         relativePath,
-        filename
+        filename,
+        hasDate: Boolean(data.date)
       }
     };
   }

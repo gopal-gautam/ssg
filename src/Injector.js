@@ -1,18 +1,24 @@
 import { JSDOM } from 'jsdom';
+import { SeoInjector } from './SeoInjector.js';
 
 export class Injector {
   constructor(config, yamlParser) {
     this.config = config;
     this.yamlParser = yamlParser;
     this.strictSelectors = config.get('build.strict_selectors');
+    this.seo = new SeoInjector(config);
   }
 
   /**
-   * Inject data into HTML template using selectors
+   * Inject data into HTML template using selectors.
+   * When the page's public URL is given, SEO tags are added to <head>.
    */
-  inject(html, data) {
+  inject(html, data, url = null) {
     const dom = new JSDOM(html);
     const document = dom.window.document;
+
+    // Drop data-if elements first so nothing inside them is bound
+    this.processConditionals(document, data);
 
     // Process inject rules
     if (data.inject && typeof data.inject === 'object') {
@@ -28,7 +34,26 @@ export class Injector {
     // Process data-bind attributes automatically
     this.processDataBindAttributes(document, data);
 
+    if (url) {
+      this.seo.apply(document, data, url);
+    }
+
     return dom.serialize();
+  }
+
+  /**
+   * Remove data-if elements whose field is missing, falsy or an empty array.
+   * Fields are resolved against page data, not data-loop items.
+   */
+  processConditionals(document, data) {
+    for (const element of document.querySelectorAll('[data-if]')) {
+      const value = this.yamlParser.resolveField(data, element.getAttribute('data-if'));
+      if (!value || (Array.isArray(value) && value.length === 0)) {
+        element.remove();
+      } else {
+        element.removeAttribute('data-if');
+      }
+    }
   }
 
   /**
@@ -129,17 +154,24 @@ export class Injector {
     const attrTargets = [root, ...root.querySelectorAll('[data-bind-attr]')]
       .filter(el => el.hasAttribute('data-bind-attr'));
     for (const el of attrTargets) {
-      const spec = el.getAttribute('data-bind-attr');
-      el.removeAttribute('data-bind-attr');
-      for (const pair of spec.split(',')) {
-        const idx = pair.indexOf(':');
-        if (idx === -1) continue;
-        const attr = pair.slice(0, idx).trim();
-        const ref = pair.slice(idx + 1).trim();
-        const value = resolve(ref);
-        if (value !== undefined) {
-          el.setAttribute(attr, String(value));
-        }
+      this.bindAttributes(el, resolve);
+    }
+  }
+
+  /**
+   * Apply data-bind-attr="href:url, title:name" to one element
+   */
+  bindAttributes(element, resolve) {
+    const spec = element.getAttribute('data-bind-attr');
+    element.removeAttribute('data-bind-attr');
+    for (const pair of spec.split(',')) {
+      const idx = pair.indexOf(':');
+      if (idx === -1) continue;
+      const attr = pair.slice(0, idx).trim();
+      const ref = pair.slice(idx + 1).trim();
+      const value = resolve(ref);
+      if (value !== undefined) {
+        element.setAttribute(attr, String(value));
       }
     }
   }
@@ -243,6 +275,10 @@ export class Injector {
       } else {
         console.warn(`Warning: data-bind="${bindKey}" could not be resolved`);
       }
+    });
+
+    document.querySelectorAll('[data-bind-attr]').forEach(element => {
+      this.bindAttributes(element, ref => this.yamlParser.resolveField(data, ref));
     });
   }
 

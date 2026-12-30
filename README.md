@@ -170,6 +170,18 @@ Add `data-bind` attributes to your HTML:
 
 The YAML values will automatically populate these elements.
 
+### Attributes, Conditions and Loops
+
+```html
+<img data-if="image" data-bind-attr="src:image" alt="">
+
+<ul data-if="related_posts" data-loop="post in related_posts">
+  <li><a data-bind="post.title" data-bind-attr="href:post.url"></a></li>
+</ul>
+```
+
+`data-if` removes the element when the field is missing, falsy or an empty list. It reads page fields, not loop items.
+
 ## Templates
 
 ### Layouts
@@ -224,6 +236,17 @@ Build the static site:
 ssg build
 ssg build --config custom-config.yml
 ssg build --verbose
+ssg build --drafts    # include posts and pages marked draft: true
+ssg build --strict    # fail when a selector matches nothing
+```
+
+### check
+
+Check the built site for broken internal links, images and `#anchors`. Exits
+with an error if any are found. External links are not requested.
+
+```bash
+ssg check
 ```
 
 ### serve
@@ -284,14 +307,45 @@ The generator automatically creates:
 - **Tag pages** - Individual pages for each tag at `/tags/{tag}`
 - **RSS feed** - XML feed at `/rss.xml`
 - **Sitemap** - SEO sitemap at `/sitemap.xml`
+- **Search index** - Title, URL, date, tags, excerpt and headings of every post at `/search.json`
+- **SEO tags** - Description, canonical, Open Graph, Twitter and JSON-LD tags, unless the layout already has them
+
+Set `description`, `image`, `updated` or `noindex: true` in a content file to control its SEO tags. Optional config:
+
+```yaml
+site:
+  description: Fallback description
+  author: Your Name
+
+blog:
+  min_posts_to_index_tag: 2   # noindex tag pages with fewer posts (default 1)
+
+markdown:
+  highlight: true             # highlight.js classes on code blocks; add your own CSS
+  heading_ids: true
+  toc_max_level: 3
+  drop_leading_h1: false      # drop a leading "# Title" from posts
+
+seo:
+  enabled: true
+  default_image: /assets/img/social.png
+```
 
 ## Computed Fields
 
 These fields are automatically generated:
 
 - `body_html` - Rendered HTML from body content
-- `excerpt` - Auto-generated excerpt from markdown (first 200 chars)
+- `excerpt` - First paragraph of the markdown (up to 200 chars)
 - `reading_time` - Estimated reading time in minutes
+- `toc` - Headings as `{ level, id, text, url }`; empty when there are fewer than 3, or with `toc: false`
+
+Posts also get:
+
+- `date_formatted` - e.g. "June 13, 2026"
+- `tag_links` - Tags as `{ name, url }`
+- `prev_post`, `next_post` - Older and newer post as `{ title, url }`
+- `related_posts` - Up to 3 posts sharing tags, as `{ title, url }`
 
 ## Custom Fields
 

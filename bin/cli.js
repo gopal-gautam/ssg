@@ -5,7 +5,8 @@ import { Builder } from '../src/Builder.js';
 import { DevServer } from '../src/DevServer.js';
 import { ConfigLoader } from '../src/ConfigLoader.js';
 import { Initializer } from '../src/Initializer.js';
-import { writeFileSync, mkdirSync } from 'fs';
+import { LinkChecker } from '../src/LinkChecker.js';
+import { writeFileSync, mkdirSync, existsSync } from 'fs';
 import { join } from 'path';
 
 const program = new Command();
@@ -42,13 +43,16 @@ program
   .description('Build the static site')
   .option('-c, --config <path>', 'Config file path', 'config.yml')
   .option('--clean', 'Clean dist before building')
-  .option('--strict', 'Strict mode: fail on warnings')
+  .option('--strict', 'Strict mode: fail when a selector matches nothing')
+  .option('--drafts', 'Include drafts in the output')
   .option('-v, --verbose', 'Verbose output')
   .action(async (options) => {
     try {
       const builder = new Builder({
         config: options.config,
-        verbose: options.verbose
+        verbose: options.verbose,
+        strict: options.strict,
+        drafts: options.drafts
       });
 
       const result = await builder.build();
@@ -62,6 +66,31 @@ program
     }
   });
 
+// Check command
+program
+  .command('check')
+  .description('Check the built site for broken internal links, images and anchors')
+  .option('-c, --config <path>', 'Config file path', 'config.yml')
+  .action((options) => {
+    try {
+      const configLoader = new ConfigLoader(options.config);
+      configLoader.load();
+      const { pages, problems } = new LinkChecker(configLoader).check();
+
+      if (problems.length > 0) {
+        console.error(`❌ ${problems.length} broken reference(s):`);
+        for (const { page, ref, reason } of problems) {
+          console.error(`  ${page} → ${ref} (${reason})`);
+        }
+        process.exit(1);
+      }
+      console.log(`✅ Checked ${pages} pages, no broken internal links`);
+    } catch (error) {
+      console.error('❌ Check failed:', error.message);
+      process.exit(1);
+    }
+  });
+
 // Serve command
 program
   .command('serve')
@@ -69,13 +98,16 @@ program
   .option('-c, --config <path>', 'Config file path', 'config.yml')
   .option('-p, --port <number>', 'Port number', '3000')
   .option('--no-watch', 'Disable watch mode')
+  .option('--drafts', 'Include drafts in the output')
   .option('-v, --verbose', 'Verbose output')
   .action(async (options) => {
     try {
       // First build
       const builder = new Builder({
         config: options.config,
-        verbose: options.verbose
+        verbose: options.verbose,
+        strict: options.strict,
+        drafts: options.drafts
       });
 
       const buildResult = await builder.build();
@@ -133,22 +165,16 @@ program
 
       const content = `type: ${type}
 layout: ${type}
-title: ${title}
+title: ${JSON.stringify(title)}
+description: ""
 slug: ${slug}
 date: ${date}
 tags: []
 draft: false
 
-inject:
-  "h1.title": title
-  ".post-meta .date": date
-  ".content": body_html
-
 body:
   format: markdown
   content: |
-    # ${title}
-
     Your content here...
 `;
 
@@ -156,6 +182,10 @@ body:
       const postsDir = type === 'post' ? configLoader.get('blog.posts_dir') : '.';
       const dir = join(sourcePath, postsDir);
       const filePath = join(dir, `${slug}.yml`);
+
+      if (existsSync(filePath)) {
+        throw new Error(`File already exists: ${filePath}`);
+      }
 
       mkdirSync(dir, { recursive: true });
       writeFileSync(filePath, content, 'utf-8');

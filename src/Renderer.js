@@ -1,5 +1,9 @@
 import { dirname, join, basename, extname } from 'path';
 import { mkdirSync, writeFileSync } from 'fs';
+import { formatDate, tagPath } from './utils.js';
+
+// A table of contents shorter than this is just noise
+const MIN_TOC_ENTRIES = 3;
 
 export class Renderer {
   constructor(config, templateResolver, injector, markdownConverter, yamlParser) {
@@ -23,7 +27,7 @@ export class Renderer {
       const templateHtml = this.templateResolver.resolve(data.layout);
 
       // Inject content using selectors
-      const finalHtml = this.injector.inject(templateHtml, processedData);
+      const finalHtml = this.injector.inject(templateHtml, processedData, this.getPublicUrl(data));
 
       // Determine output path
       const outputPath = this.getOutputPath(data);
@@ -42,20 +46,36 @@ export class Renderer {
   }
 
   /**
-   * Process body content based on format
+   * Process body content based on format. Safe to call on data that has
+   * already been processed.
    */
   processBodyContent(data) {
-    const processed = { ...data };
+    if (data._meta?.processed) {
+      return data;
+    }
+
+    const processed = { ...data, _meta: { ...data._meta, processed: true } };
+
+    if (data.type === 'post') {
+      processed.date_formatted = formatDate(data.date);
+      processed.tag_links = (data.tags || []).map(tag => ({ name: tag, url: tagPath(tag) }));
+    }
 
     if (data.body && data.body.content) {
       const { format, content } = data.body;
 
       switch (format) {
-        case 'markdown':
-          processed.body_html = this.markdownConverter.convert(content);
+        case 'markdown': {
+          const { html, toc } = this.markdownConverter.convertWithToc(content, {
+            dropLeadingH1: data.type === 'post' && this.config.get('markdown.drop_leading_h1')
+          });
+          processed.body_html = html;
+          processed.headings = toc;
+          processed.toc = this.buildToc(toc, data.toc);
           processed.excerpt = processed.excerpt || this.markdownConverter.generateExcerpt(content);
           processed.reading_time = this.markdownConverter.estimateReadingTime(content);
           break;
+        }
 
         case 'html':
           processed.body_html = content;
@@ -69,6 +89,17 @@ export class Renderer {
     }
 
     return processed;
+  }
+
+  /**
+   * Pick the headings shown in the table of contents. `toc: false` in a
+   * content file turns it off.
+   */
+  buildToc(headings, setting) {
+    if (setting === false) return [];
+    const maxLevel = this.config.get('markdown.toc_max_level') ?? 3;
+    const entries = headings.filter(h => h.level >= 2 && h.level <= maxLevel);
+    return entries.length >= MIN_TOC_ENTRIES ? entries : [];
   }
 
   /**
