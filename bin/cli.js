@@ -6,15 +6,17 @@ import { DevServer } from '../src/DevServer.js';
 import { ConfigLoader } from '../src/ConfigLoader.js';
 import { Initializer } from '../src/Initializer.js';
 import { LinkChecker } from '../src/LinkChecker.js';
-import { writeFileSync, mkdirSync, existsSync } from 'fs';
+import { writeFileSync, mkdirSync, existsSync, readFileSync } from 'fs';
 import { join } from 'path';
+
+const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf-8'));
 
 const program = new Command();
 
 program
   .name('ssg')
   .description('A static site generator using CSS selectors for content injection')
-  .version('1.0.0');
+  .version(version);
 
 // Init command
 program
